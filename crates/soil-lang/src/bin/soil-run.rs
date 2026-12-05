@@ -11,6 +11,21 @@ use anyhow::{Result, bail};
 use soil_lang::{FakeHost, Runtime};
 
 fn main() -> Result<()> {
+    // The compiler is a deeply recursive Soil program. The OS main-thread
+    // stack is too small for the Stage 3 self-compilation attempt; a bounded
+    // bootstrap runner gives it a deterministic stack budget instead of
+    // relying on the shell's ulimit.
+    let worker = std::thread::Builder::new()
+        .name("soil-run".into())
+        .stack_size(64 * 1024 * 1024)
+        .spawn(run)?;
+    match worker.join() {
+        Ok(result) => result,
+        Err(_) => bail!("soil-run worker panicked"),
+    }
+}
+
+fn run() -> Result<()> {
     let mut prelude = std::env::var_os("SOIL_PRELUDE").map(PathBuf::from);
     let mut call = Some("main".to_string());
     let mut files = Vec::new();
