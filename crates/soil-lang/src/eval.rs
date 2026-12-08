@@ -68,6 +68,7 @@ enum Tail {
 struct Package {
     uses: Vec<String>,
     exports: Vec<String>,
+    nicknames: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -261,10 +262,21 @@ impl Runtime {
         }
     }
 
+    /// Resolve a package name or declared nickname to its canonical name.
+    fn resolve_package(&self, name: &str) -> Option<String> {
+        if self.packages.contains_key(name) {
+            return Some(name.to_string());
+        }
+        self.packages
+            .iter()
+            .find(|(_, package)| package.nicknames.iter().any(|nickname| nickname == name))
+            .map(|(canonical, _)| canonical.clone())
+    }
+
     fn definition_name(&self, name: &str) -> Result<String> {
         if let Some((package, local)) = Self::split_qualified(name) {
-            if self.packages.contains_key(package) {
-                return Ok(format!("{package}:{local}"));
+            if let Some(canonical) = self.resolve_package(package) {
+                return Ok(format!("{canonical}:{local}"));
             }
             return Ok(name.to_string());
         }
@@ -278,16 +290,16 @@ impl Runtime {
         local: &str,
         original: &str,
     ) -> Result<Option<String>> {
-        if !self.packages.contains_key(package) {
+        let Some(canonical) = self.resolve_package(package) else {
             return Ok(map.contains_key(original).then(|| original.to_string()));
-        }
-        let Some(declared) = self.packages.get(package) else {
+        };
+        let Some(declared) = self.packages.get(&canonical) else {
             return Ok(None);
         };
         if !declared.exports.iter().any(|export| export == local) {
             bail!("symbol `{original}` is private to package `{package}`");
         }
-        let name = format!("{package}:{local}");
+        let name = format!("{canonical}:{local}");
         Ok(map.contains_key(&name).then_some(name))
     }
 
@@ -300,13 +312,16 @@ impl Runtime {
         let mut found = None;
         if let Some(package) = self.packages.get(&self.current_package) {
             for used in &package.uses {
-                let Some(used_package) = self.packages.get(used) else {
+                let Some(canonical) = self.resolve_package(used) else {
+                    continue;
+                };
+                let Some(used_package) = self.packages.get(&canonical) else {
                     continue;
                 };
                 if !used_package.exports.iter().any(|export| export == name) {
                     continue;
                 }
-                let candidate = self.canonical_name(used, name);
+                let candidate = self.canonical_name(&canonical, name);
                 if !map.contains_key(&candidate) {
                     continue;
                 }
@@ -1076,18 +1091,26 @@ impl Runtime {
                     }
                     "defpackage" => {
                         let (name, package) = parse_defpackage(items)?;
+                        for nickname in &package.nicknames {
+                            if nickname == &name {
+                                bail!("package nickname `{nickname}` is the package name");
+                            }
+                            if self.resolve_package(nickname).is_some() {
+                                bail!("package nickname `{nickname}` is already in use");
+                            }
+                        }
                         self.packages.insert(name.clone(), package);
                         Ok(Value::String(name))
                     }
                     "in-package" => {
-                        let name = items
+                        let requested = items
                             .get(1)
                             .and_then(Value::as_str)
                             .ok_or_else(|| anyhow!("in-package needs a name"))?
                             .to_string();
-                        if !self.packages.contains_key(&name) {
-                            bail!("unknown package `{name}`");
-                        }
+                        let Some(name) = self.resolve_package(&requested) else {
+                            bail!("unknown package `{requested}`");
+                        };
                         self.current_package = name.clone();
                         Ok(Value::String(name))
                     }
@@ -2026,6 +2049,19 @@ fn parse_defpackage(list: &[Value]) -> Result<(String, Package)> {
                         .collect::<Result<Vec<_>>>()?,
                 );
             }
+            "nicknames" => {
+                package.nicknames.extend(
+                    items[1..]
+                        .iter()
+                        .map(|value| {
+                            value
+                                .as_str()
+                                .map(str::to_string)
+                                .ok_or_else(|| anyhow!("defpackage :nicknames entry is not a string"))
+                        })
+                        .collect::<Result<Vec<_>>>()?,
+                );
+            }
             _ => {}
         }
     }
@@ -2454,6 +2490,23 @@ mod package_tests {
             .is_err());
         assert!(runtime.packages.get("acme/partial").is_none());
         assert!(!runtime.functions.contains_key("acme/partial:foo"));
+    }
+
+    #[test]
+    fn package_nicknames_resolve_as_aliases() {
+        let mut runtime = Runtime::new(Box::new(FakeHost::default()));
+        runtime
+            .load(
+                "(defpackage \"acme/long\" (:nicknames \"aa\") (:export \"f\"))
+                 (in-package \"aa\")
+                 (defun f () 7)
+                 (in-package \"soil-user\")",
+            )
+            .expect("load alias package");
+        assert_eq!(runtime.current_package, "soil-user");
+        assert_eq!(runtime.packages.get("acme/long").unwrap().nicknames, vec!["aa"]);
+        assert_eq!(runtime.call("aa:f", &[]).unwrap(), Value::Int(7));
+        assert_eq!(runtime.call("acme/long:f", &[]).unwrap(), Value::Int(7));
     }
 
     #[test]
