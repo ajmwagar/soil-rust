@@ -109,6 +109,39 @@ fn image_value(image: crate::loam::image_control::control::Image) -> Value {
     ])
 }
 
+fn attachment_value(attachment: crate::loam::image_control::control::Attachment) -> Value {
+    Value::List(vec![
+        Value::List(vec![
+            Value::Keyword("handle".into()),
+            Value::String(attachment.handle),
+        ]),
+        Value::List(vec![
+            Value::Keyword("image".into()),
+            Value::String(attachment.image),
+        ]),
+        Value::List(vec![
+            Value::Keyword("generation".into()),
+            Value::Int(attachment.generation as i64),
+        ]),
+        Value::List(vec![
+            Value::Keyword("actor".into()),
+            Value::String(attachment.actor),
+        ]),
+        Value::List(vec![
+            Value::Keyword("desktop".into()),
+            Value::String(attachment.desktop),
+        ]),
+        Value::List(vec![
+            Value::Keyword("state".into()),
+            Value::String(attachment.state),
+        ]),
+        Value::List(vec![
+            Value::Keyword("started-ms".into()),
+            Value::Int(attachment.started_ms as i64),
+        ]),
+    ])
+}
+
 fn capability_value(capability: crate::loam::image_control::control::Capability) -> Value {
     Value::List(vec![
         Value::List(vec![
@@ -162,6 +195,11 @@ impl Host for WasmHost {
                 | ("loam:image-control/control", "capabilities")
                 | ("loam:image-control/control", "eval")
                 | ("loam:image-control/control", "invoke")
+                | ("loam:image-control/control", "attach-handle")
+                | ("loam:image-control/control", "detach")
+                | ("loam:image-control/control", "status-handle")
+                | ("loam:image-control/control", "capabilities-handle")
+                | ("loam:image-control/control", "eval-handle")
                 | ("loam:image-control/control", "stop")
         )
     }
@@ -432,6 +470,76 @@ impl Host for WasmHost {
                     .to_string();
                 Ok(
                     match crate::loam::image_control::control::invoke(&id, &function, &arguments) {
+                        Ok(value) => ok(Value::String(value)),
+                        Err(error) => err(format!("{error:?}")),
+                    },
+                )
+            }
+            ("loam:image-control/control", "attach-handle") => {
+                let id = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Ok(
+                    match crate::loam::image_control::control::attach_handle(&id) {
+                        Ok(attachment) => ok(attachment_value(attachment)),
+                        Err(error) => err(format!("{error:?}")),
+                    },
+                )
+            }
+            ("loam:image-control/control", "detach") => {
+                let handle = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Ok(match crate::loam::image_control::control::detach(&handle) {
+                    Ok(()) => ok(Value::Bool(true)),
+                    Err(error) => err(format!("{error:?}")),
+                })
+            }
+            ("loam:image-control/control", "status-handle") => {
+                let handle = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Ok(
+                    match crate::loam::image_control::control::status_handle(&handle) {
+                        Ok(image) => ok(image_value(image)),
+                        Err(error) => err(format!("{error:?}")),
+                    },
+                )
+            }
+            ("loam:image-control/control", "capabilities-handle") => {
+                let handle = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Ok(
+                    match crate::loam::image_control::control::capabilities_handle(&handle) {
+                        Ok(items) => ok(Value::List(
+                            items.into_iter().map(capability_value).collect(),
+                        )),
+                        Err(error) => err(format!("{error:?}")),
+                    },
+                )
+            }
+            ("loam:image-control/control", "eval-handle") => {
+                let handle = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let source = args
+                    .get(1)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Ok(
+                    match crate::loam::image_control::control::eval_handle(&handle, &source) {
                         Ok(value) => ok(Value::String(value)),
                         Err(error) => err(format!("{error:?}")),
                     },
