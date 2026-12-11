@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use crate::sexp::{parse_all, parse_document, tokenize, Comment, Form, Token, Value};
 use anyhow::{anyhow, bail, Context, Result};
+use sha2::{Digest, Sha256};
 
 #[derive(Clone)]
 struct Function {
@@ -1514,6 +1515,11 @@ impl Runtime {
                             .collect::<Result<Vec<_>>>()?;
                         Ok(Value::String(String::from_utf8_lossy(&bytes).into_owned()))
                     }
+                    "sha256-bytes" => {
+                        let value = self.eval(require(items, 1, "sha256-bytes")?, env)?;
+                        let bytes = digest_bytes(&value)?;
+                        Ok(Value::String(format!("{:x}", Sha256::digest(bytes))))
+                    }
                     "getenv" => {
                         let value = self.eval(require(items, 1, "getenv")?, env)?;
                         let name = value
@@ -1815,6 +1821,25 @@ impl Runtime {
         };
 
         Ok(Value::Bool(result))
+    }
+}
+
+/// Bytes for a host-free digest: a UTF-8 string or an explicit byte list.
+///
+/// `sha256-bytes` is a pure computation, so it is a builtin rather than a
+/// capability. Keeping the byte model identical lets source digests over text
+/// and over raw bytes agree without a second hashing convention.
+fn digest_bytes(value: &Value) -> Result<Vec<u8>> {
+    match value {
+        Value::List(items) => items
+            .iter()
+            .map(|item| match item {
+                Value::Int(byte) if (0..=255).contains(byte) => Ok(*byte as u8),
+                _ => bail!("sha256-bytes expects bytes in 0..=255"),
+            })
+            .collect(),
+        Value::String(text) => Ok(text.as_bytes().to_vec()),
+        _ => bail!("sha256-bytes expects a string or a list of bytes"),
     }
 }
 
@@ -2406,6 +2431,51 @@ fn err(code: &str) -> Value {
         Value::Symbol("err".to_string()),
         Value::Symbol(code.to_string()),
     ])
+}
+
+#[cfg(test)]
+mod digest_tests {
+    use super::*;
+
+    fn sha256(runtime: &mut Runtime, value: Value) -> String {
+        runtime
+            .load(&format!("(sha256-bytes {value})"))
+            .expect("sha256-bytes")
+            .as_str()
+            .expect("digest string")
+            .to_string()
+    }
+
+    #[test]
+    fn native_sha256_matches_standard_vectors() {
+        let mut runtime = Runtime::new(Box::new(FakeHost::default()));
+        assert_eq!(
+            sha256(&mut runtime, Value::String(String::new())),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256(&mut runtime, Value::String("abc".into())),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let byte_list = runtime
+            .load("(sha256-bytes (list 97 98 99))")
+            .expect("sha256-bytes byte list");
+        assert_eq!(
+            byte_list.as_str(),
+            Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        );
+    }
+
+    #[test]
+    fn native_sha256_handles_a_representative_megabyte() {
+        let mut runtime = Runtime::new(Box::new(FakeHost::default()));
+        let source = "0123456789abcdef".repeat(65_536);
+        assert_eq!(source.len(), 1024 * 1024);
+        assert_eq!(
+            sha256(&mut runtime, Value::String(source)),
+            "aca1cd027e979588d14b877b7b0cb8585ad9fec599eb45801992ee5382b3760f"
+        );
+    }
 }
 
 #[cfg(test)]

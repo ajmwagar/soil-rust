@@ -11,6 +11,7 @@ description = "Rust bootstrap compiler and interpreter for Soil"
 anyhow = "1"
 blake3 = "1"
 serde_json = "1"
+sha2 = "0.10"
 wasm-encoder = "0.263.0"
 
 [[bin]]
