@@ -748,7 +748,16 @@ fn read_body(request: &IncomingRequest) -> String {
 }
 
 fn answer(response_out: ResponseOutparam, status: u16, body_bytes: &[u8]) {
-    let response = OutgoingResponse::new(Fields::new());
+    let fields = Fields::new();
+    // MCP clients require a JSON content type. The Soil service response body is
+    // always the JSON string returned by `mcp/handle` (or a JSON error).
+    if fields
+        .set("content-type", &[b"application/json".to_vec()])
+        .is_err()
+    {
+        return;
+    }
+    let response = OutgoingResponse::new(fields);
     if response.set_status_code(status).is_err() {
         return;
     }
