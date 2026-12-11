@@ -83,6 +83,57 @@ fn byte_list(bytes: impl IntoIterator<Item = u8>) -> Value {
     )
 }
 
+fn image_value(image: crate::loam::image_control::control::Image) -> Value {
+    Value::List(vec![
+        Value::List(vec![Value::Keyword("id".into()), Value::String(image.id)]),
+        Value::List(vec![
+            Value::Keyword("spore".into()),
+            Value::String(image.spore),
+        ]),
+        Value::List(vec![
+            Value::Keyword("generation".into()),
+            Value::Int(image.generation as i64),
+        ]),
+        Value::List(vec![
+            Value::Keyword("actor".into()),
+            Value::String(image.actor),
+        ]),
+        Value::List(vec![
+            Value::Keyword("desktop".into()),
+            Value::String(image.desktop),
+        ]),
+        Value::List(vec![
+            Value::Keyword("state".into()),
+            Value::String(image.state),
+        ]),
+    ])
+}
+
+fn capability_value(capability: crate::loam::image_control::control::Capability) -> Value {
+    Value::List(vec![
+        Value::List(vec![
+            Value::Keyword("interface-name".into()),
+            Value::String(capability.interface_name),
+        ]),
+        Value::List(vec![
+            Value::Keyword("function".into()),
+            Value::String(capability.function),
+        ]),
+        Value::List(vec![
+            Value::Keyword("input-schema".into()),
+            Value::String(capability.input_schema),
+        ]),
+        Value::List(vec![
+            Value::Keyword("output-schema".into()),
+            Value::String(capability.output_schema),
+        ]),
+        Value::List(vec![
+            Value::Keyword("result-kind".into()),
+            Value::String(capability.result_kind),
+        ]),
+    ])
+}
+
 impl Host for WasmHost {
     fn granted(&self, interface: &str, function: &str) -> bool {
         matches!(
@@ -105,6 +156,13 @@ impl Host for WasmHost {
                 | ("wasi:io/poll", "poll")
                 | ("loam:image-project/projection", "catalog")
                 | ("loam:image-project/projection", "call")
+                | ("loam:image-control/control", "create")
+                | ("loam:image-control/control", "attach")
+                | ("loam:image-control/control", "status")
+                | ("loam:image-control/control", "capabilities")
+                | ("loam:image-control/control", "eval")
+                | ("loam:image-control/control", "invoke")
+                | ("loam:image-control/control", "stop")
         )
     }
 
@@ -275,6 +333,118 @@ impl Host for WasmHost {
                             Value::Int(content.byte_length as i64),
                         ]),
                     ])),
+                    Err(error) => err(format!("{error:?}")),
+                })
+            }
+            ("loam:image-control/control", "create") => {
+                let id = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let spore = args
+                    .get(1)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let context = args
+                    .get(2)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Ok(
+                    match crate::loam::image_control::control::create(&id, &spore, &context) {
+                        Ok(image) => ok(image_value(image)),
+                        Err(error) => err(format!("{error:?}")),
+                    },
+                )
+            }
+            ("loam:image-control/control", "attach") => {
+                let id = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Ok(match crate::loam::image_control::control::attach(&id) {
+                    Ok(image) => ok(image_value(image)),
+                    Err(error) => err(format!("{error:?}")),
+                })
+            }
+            ("loam:image-control/control", "status") => {
+                let id = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Ok(match crate::loam::image_control::control::status(&id) {
+                    Ok(image) => ok(image_value(image)),
+                    Err(error) => err(format!("{error:?}")),
+                })
+            }
+            ("loam:image-control/control", "capabilities") => {
+                let id = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Ok(
+                    match crate::loam::image_control::control::capabilities(&id) {
+                        Ok(items) => ok(Value::List(
+                            items.into_iter().map(capability_value).collect(),
+                        )),
+                        Err(error) => err(format!("{error:?}")),
+                    },
+                )
+            }
+            ("loam:image-control/control", "eval") => {
+                let id = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let source = args
+                    .get(1)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Ok(
+                    match crate::loam::image_control::control::eval(&id, &source) {
+                        Ok(value) => ok(Value::String(value)),
+                        Err(error) => err(format!("{error:?}")),
+                    },
+                )
+            }
+            ("loam:image-control/control", "invoke") => {
+                let id = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let function = args
+                    .get(1)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let arguments = args
+                    .get(2)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Ok(
+                    match crate::loam::image_control::control::invoke(&id, &function, &arguments) {
+                        Ok(value) => ok(Value::String(value)),
+                        Err(error) => err(format!("{error:?}")),
+                    },
+                )
+            }
+            ("loam:image-control/control", "stop") => {
+                let id = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                Ok(match crate::loam::image_control::control::stop(&id) {
+                    Ok(()) => ok(Value::Bool(true)),
                     Err(error) => err(format!("{error:?}")),
                 })
             }
