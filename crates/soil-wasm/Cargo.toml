@@ -11,6 +11,7 @@ description = "WASI p2 runner for the Soil bootstrap interpreter"
 anyhow = "1"
 soil-lang = { path = "../soil-lang" }
 wasip2 = "1.0.1"
+wit-bindgen = "0.57"
 
 [lints]
 workspace = true
