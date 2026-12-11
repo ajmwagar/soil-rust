@@ -38,6 +38,21 @@ wasmtime run --invoke rt/test-cons /tmp/runtime.wasm
 # 1
 ```
 
+## Native byte digest
+
+`soil-lang` exposes one host-free byte digest builtin:
+
+```soil
+(sha256-bytes "abc")              ; => "ba7816bf..."
+(sha256-bytes (list 97 98 99))    ; same bytes, same digest
+```
+
+It returns lowercase SHA-256 hex over the UTF-8 bytes of a string or an explicit
+byte list. It is a pure computation, not a capability: no grant, host call,
+clock, network, or process is involved. Packages that must also run on an older
+bootstrap image keep a portable pure-Soil fallback and probe this builtin with
+`try-eval`; the digest spelling and lock identity stay SHA-256.
+
 ## Releases
 
 Tagged builds (`v*`) produce `soil-c` and `soil-run` archives for Linux x86-64,

@@ -78,6 +78,23 @@ fn byte_list(bytes: impl IntoIterator<Item = u8>) -> Value {
     Value::List(bytes.into_iter().map(|byte| Value::Int(i64::from(byte))).collect())
 }
 
+/// WASI `output-stream.blocking-write-and-flush` accepts at most 4096 bytes.
+/// Soil may hand us an arbitrarily large string (a large plot, table, or
+/// serialized result); split it into contract-sized writes instead of trapping
+/// the whole image runtime. See wasi-io `io.wit`: "Perform a write of up to
+/// 4096 bytes, and then flush the stream."
+const MAX_WASI_WRITE: usize = 4096;
+
+fn write_all<E>(
+    data: &[u8],
+    mut write: impl FnMut(&[u8]) -> std::result::Result<(), E>,
+) -> std::result::Result<(), E> {
+    for chunk in data.chunks(MAX_WASI_WRITE) {
+        write(chunk)?;
+    }
+    Ok(())
+}
+
 impl Host for WasmHost {
     fn granted(&self, interface: &str, function: &str) -> bool {
         matches!(
@@ -138,8 +155,12 @@ impl Host for WasmHost {
                 };
                 let data = bytes(contents)?;
                 let result = match handle {
-                    2.0 => self.stdout().blocking_write_and_flush(&data),
-                    3.0 => self.stderr().blocking_write_and_flush(&data),
+                    2.0 => write_all(&data, |chunk| {
+                        self.stdout().blocking_write_and_flush(chunk)
+                    }),
+                    3.0 => write_all(&data, |chunk| {
+                        self.stderr().blocking_write_and_flush(chunk)
+                    }),
                     _ => return Ok(err("unknown output stream")),
                 };
                 Ok(match result {
@@ -332,4 +353,48 @@ fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_WASI_WRITE, write_all};
+    use std::convert::Infallible;
+
+    #[test]
+    fn splits_oversized_writes_into_wasi_sized_chunks() {
+        let data = vec![b'x'; MAX_WASI_WRITE * 3 + 17];
+        let mut chunks = Vec::new();
+        write_all::<Infallible>(&data, |chunk| {
+            chunks.push(chunk.to_vec());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(chunks.len(), 4);
+        assert!(chunks.iter().all(|chunk| chunk.len() <= MAX_WASI_WRITE));
+        assert_eq!(chunks.iter().map(Vec::len).sum::<usize>(), data.len());
+        assert_eq!(chunks.concat(), data);
+    }
+
+    #[test]
+    fn empty_write_is_a_noop() {
+        let mut calls = 0;
+        write_all::<Infallible>(&[], |_chunk| {
+            calls += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(calls, 0);
+    }
+
+    #[test]
+    fn stops_at_first_write_error() {
+        let data = vec![0u8; MAX_WASI_WRITE * 3];
+        let mut calls = 0;
+        let result = write_all(&data, |_chunk| {
+            calls += 1;
+            Err("stream closed")
+        });
+        assert_eq!(result, Err("stream closed"));
+        assert_eq!(calls, 1);
+    }
 }

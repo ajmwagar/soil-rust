@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use crate::sexp::{parse_all, parse_document, tokenize, Comment, Form, Token, Value};
 use anyhow::{anyhow, bail, Context, Result};
+use sha2::{Digest, Sha256};
 
 #[derive(Clone)]
 struct Function {
@@ -68,6 +69,7 @@ enum Tail {
 struct Package {
     uses: Vec<String>,
     exports: Vec<String>,
+    nicknames: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -261,10 +263,21 @@ impl Runtime {
         }
     }
 
+    /// Resolve a package name or declared nickname to its canonical name.
+    fn resolve_package(&self, name: &str) -> Option<String> {
+        if self.packages.contains_key(name) {
+            return Some(name.to_string());
+        }
+        self.packages
+            .iter()
+            .find(|(_, package)| package.nicknames.iter().any(|nickname| nickname == name))
+            .map(|(canonical, _)| canonical.clone())
+    }
+
     fn definition_name(&self, name: &str) -> Result<String> {
         if let Some((package, local)) = Self::split_qualified(name) {
-            if self.packages.contains_key(package) {
-                return Ok(format!("{package}:{local}"));
+            if let Some(canonical) = self.resolve_package(package) {
+                return Ok(format!("{canonical}:{local}"));
             }
             return Ok(name.to_string());
         }
@@ -278,16 +291,16 @@ impl Runtime {
         local: &str,
         original: &str,
     ) -> Result<Option<String>> {
-        if !self.packages.contains_key(package) {
+        let Some(canonical) = self.resolve_package(package) else {
             return Ok(map.contains_key(original).then(|| original.to_string()));
-        }
-        let Some(declared) = self.packages.get(package) else {
+        };
+        let Some(declared) = self.packages.get(&canonical) else {
             return Ok(None);
         };
         if !declared.exports.iter().any(|export| export == local) {
             bail!("symbol `{original}` is private to package `{package}`");
         }
-        let name = format!("{package}:{local}");
+        let name = format!("{canonical}:{local}");
         Ok(map.contains_key(&name).then_some(name))
     }
 
@@ -300,13 +313,16 @@ impl Runtime {
         let mut found = None;
         if let Some(package) = self.packages.get(&self.current_package) {
             for used in &package.uses {
-                let Some(used_package) = self.packages.get(used) else {
+                let Some(canonical) = self.resolve_package(used) else {
+                    continue;
+                };
+                let Some(used_package) = self.packages.get(&canonical) else {
                     continue;
                 };
                 if !used_package.exports.iter().any(|export| export == name) {
                     continue;
                 }
-                let candidate = self.canonical_name(used, name);
+                let candidate = self.canonical_name(&canonical, name);
                 if !map.contains_key(&candidate) {
                     continue;
                 }
@@ -1076,18 +1092,26 @@ impl Runtime {
                     }
                     "defpackage" => {
                         let (name, package) = parse_defpackage(items)?;
+                        for nickname in &package.nicknames {
+                            if nickname == &name {
+                                bail!("package nickname `{nickname}` is the package name");
+                            }
+                            if self.resolve_package(nickname).is_some() {
+                                bail!("package nickname `{nickname}` is already in use");
+                            }
+                        }
                         self.packages.insert(name.clone(), package);
                         Ok(Value::String(name))
                     }
                     "in-package" => {
-                        let name = items
+                        let requested = items
                             .get(1)
                             .and_then(Value::as_str)
                             .ok_or_else(|| anyhow!("in-package needs a name"))?
                             .to_string();
-                        if !self.packages.contains_key(&name) {
-                            bail!("unknown package `{name}`");
-                        }
+                        let Some(name) = self.resolve_package(&requested) else {
+                            bail!("unknown package `{requested}`");
+                        };
                         self.current_package = name.clone();
                         Ok(Value::String(name))
                     }
@@ -1491,6 +1515,11 @@ impl Runtime {
                             .collect::<Result<Vec<_>>>()?;
                         Ok(Value::String(String::from_utf8_lossy(&bytes).into_owned()))
                     }
+                    "sha256-bytes" => {
+                        let value = self.eval(require(items, 1, "sha256-bytes")?, env)?;
+                        let bytes = digest_bytes(&value)?;
+                        Ok(Value::String(format!("{:x}", Sha256::digest(bytes))))
+                    }
                     "getenv" => {
                         let value = self.eval(require(items, 1, "getenv")?, env)?;
                         let name = value
@@ -1795,6 +1824,25 @@ impl Runtime {
     }
 }
 
+/// Bytes for a host-free digest: a UTF-8 string or an explicit byte list.
+///
+/// `sha256-bytes` is a pure computation, so it is a builtin rather than a
+/// capability. Keeping the byte model identical lets source digests over text
+/// and over raw bytes agree without a second hashing convention.
+fn digest_bytes(value: &Value) -> Result<Vec<u8>> {
+    match value {
+        Value::List(items) => items
+            .iter()
+            .map(|item| match item {
+                Value::Int(byte) if (0..=255).contains(byte) => Ok(*byte as u8),
+                _ => bail!("sha256-bytes expects bytes in 0..=255"),
+            })
+            .collect(),
+        Value::String(text) => Ok(text.as_bytes().to_vec()),
+        _ => bail!("sha256-bytes expects a string or a list of bytes"),
+    }
+}
+
 fn value_bytes(value: &Value) -> Result<Vec<u8>> {
     match value {
         Value::List(items) => items
@@ -2022,6 +2070,19 @@ fn parse_defpackage(list: &[Value]) -> Result<(String, Package)> {
                                 .as_str()
                                 .map(str::to_string)
                                 .ok_or_else(|| anyhow!("defpackage :export entry is not a symbol"))
+                        })
+                        .collect::<Result<Vec<_>>>()?,
+                );
+            }
+            "nicknames" => {
+                package.nicknames.extend(
+                    items[1..]
+                        .iter()
+                        .map(|value| {
+                            value
+                                .as_str()
+                                .map(str::to_string)
+                                .ok_or_else(|| anyhow!("defpackage :nicknames entry is not a string"))
                         })
                         .collect::<Result<Vec<_>>>()?,
                 );
@@ -2373,6 +2434,51 @@ fn err(code: &str) -> Value {
 }
 
 #[cfg(test)]
+mod digest_tests {
+    use super::*;
+
+    fn sha256(runtime: &mut Runtime, value: Value) -> String {
+        runtime
+            .load(&format!("(sha256-bytes {value})"))
+            .expect("sha256-bytes")
+            .as_str()
+            .expect("digest string")
+            .to_string()
+    }
+
+    #[test]
+    fn native_sha256_matches_standard_vectors() {
+        let mut runtime = Runtime::new(Box::new(FakeHost::default()));
+        assert_eq!(
+            sha256(&mut runtime, Value::String(String::new())),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256(&mut runtime, Value::String("abc".into())),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let byte_list = runtime
+            .load("(sha256-bytes (list 97 98 99))")
+            .expect("sha256-bytes byte list");
+        assert_eq!(
+            byte_list.as_str(),
+            Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        );
+    }
+
+    #[test]
+    fn native_sha256_handles_a_representative_megabyte() {
+        let mut runtime = Runtime::new(Box::new(FakeHost::default()));
+        let source = "0123456789abcdef".repeat(65_536);
+        assert_eq!(source.len(), 1024 * 1024);
+        assert_eq!(
+            sha256(&mut runtime, Value::String(source)),
+            "aca1cd027e979588d14b877b7b0cb8585ad9fec599eb45801992ee5382b3760f"
+        );
+    }
+}
+
+#[cfg(test)]
 mod safe_eval_tests {
     use super::*;
 
@@ -2454,6 +2560,23 @@ mod package_tests {
             .is_err());
         assert!(runtime.packages.get("acme/partial").is_none());
         assert!(!runtime.functions.contains_key("acme/partial:foo"));
+    }
+
+    #[test]
+    fn package_nicknames_resolve_as_aliases() {
+        let mut runtime = Runtime::new(Box::new(FakeHost::default()));
+        runtime
+            .load(
+                "(defpackage \"acme/long\" (:nicknames \"aa\") (:export \"f\"))
+                 (in-package \"aa\")
+                 (defun f () 7)
+                 (in-package \"soil-user\")",
+            )
+            .expect("load alias package");
+        assert_eq!(runtime.current_package, "soil-user");
+        assert_eq!(runtime.packages.get("acme/long").unwrap().nicknames, vec!["aa"]);
+        assert_eq!(runtime.call("aa:f", &[]).unwrap(), Value::Int(7));
+        assert_eq!(runtime.call("acme/long:f", &[]).unwrap(), Value::Int(7));
     }
 
     #[test]
