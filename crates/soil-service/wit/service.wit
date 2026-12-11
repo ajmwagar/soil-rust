@@ -1,0 +1,7 @@
+// Generic resident Soil service component: HTTP in, Soil application out.
+package loam:image-service@0.1.0;
+
+world service-host {
+  import loam:image-project/projection@0.1.0;
+  export wasi:http/incoming-handler@0.2.12;
+}

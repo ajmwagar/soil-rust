@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/soil-lang", "crates/soil-wasm"]
+members = ["crates/soil-lang", "crates/soil-wasm", "crates/soil-service"]
 resolver = "3"
 
 [workspace.package]
