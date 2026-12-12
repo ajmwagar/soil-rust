@@ -249,6 +249,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "soil-service"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "soil-lang",
+ "wasip2",
+ "wit-bindgen",
+]
+
+[[package]]
 name = "soil-wasm"
 version = "0.1.0"
 dependencies = [
