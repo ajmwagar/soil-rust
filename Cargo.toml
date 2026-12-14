@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/soil-lang", "crates/soil-wasm"]
+exclude = ["providers"]
 resolver = "3"
 
 [workspace.package]
