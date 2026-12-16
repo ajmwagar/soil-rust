@@ -12,8 +12,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::time::Instant;
 
-use crate::sexp::{parse_all, parse_document, tokenize, Comment, Form, Token, Value};
-use anyhow::{anyhow, bail, Context, Result};
+use crate::sexp::{Comment, Form, Token, Value, parse_all, parse_document, tokenize};
+use anyhow::{Context, Result, anyhow, bail};
 
 #[derive(Clone)]
 struct Function {
@@ -2054,10 +2054,9 @@ fn parse_defpackage(list: &[Value]) -> Result<(String, Package)> {
                     items[1..]
                         .iter()
                         .map(|value| {
-                            value
-                                .as_str()
-                                .map(str::to_string)
-                                .ok_or_else(|| anyhow!("defpackage :nicknames entry is not a string"))
+                            value.as_str().map(str::to_string).ok_or_else(|| {
+                                anyhow!("defpackage :nicknames entry is not a string")
+                            })
                         })
                         .collect::<Result<Vec<_>>>()?,
                 );
@@ -2480,14 +2479,16 @@ mod package_tests {
     #[test]
     fn package_load_is_atomic() {
         let mut runtime = Runtime::new(Box::new(FakeHost::default()));
-        assert!(runtime
-            .load(
-                "(defpackage \"acme/partial\" (:export \"foo\"))
+        assert!(
+            runtime
+                .load(
+                    "(defpackage \"acme/partial\" (:export \"foo\"))
                      (in-package \"acme/partial\")
                      (defun foo () 1)
                      (missing)"
-            )
-            .is_err());
+                )
+                .is_err()
+        );
         assert!(runtime.packages.get("acme/partial").is_none());
         assert!(!runtime.functions.contains_key("acme/partial:foo"));
     }
@@ -2504,7 +2505,10 @@ mod package_tests {
             )
             .expect("load alias package");
         assert_eq!(runtime.current_package, "soil-user");
-        assert_eq!(runtime.packages.get("acme/long").unwrap().nicknames, vec!["aa"]);
+        assert_eq!(
+            runtime.packages.get("acme/long").unwrap().nicknames,
+            vec!["aa"]
+        );
         assert_eq!(runtime.call("aa:f", &[]).unwrap(), Value::Int(7));
         assert_eq!(runtime.call("acme/long:f", &[]).unwrap(), Value::Int(7));
     }

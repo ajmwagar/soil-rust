@@ -221,8 +221,7 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, ParseError> {
             _ => {
                 while pos < input.len() {
                     let ch = input[pos..].chars().next().expect("in bounds");
-                    if ch.is_whitespace()
-                        || matches!(ch, '(' | ')' | ';' | '"' | '\'' | '`' | ',')
+                    if ch.is_whitespace() || matches!(ch, '(' | ')' | ';' | '"' | '\'' | '`' | ',')
                     {
                         break;
                     }

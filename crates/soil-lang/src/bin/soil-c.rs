@@ -30,7 +30,9 @@ fn main() -> Result<()> {
                 ));
             }
             "-h" | "--help" => {
-                println!("usage: soil-c [--lisp|--selfhost] [--soil-root DIR] [--prelude PATH] INPUT.soil [OUTPUT.wasm]");
+                println!(
+                    "usage: soil-c [--lisp|--selfhost] [--soil-root DIR] [--prelude PATH] INPUT.soil [OUTPUT.wasm]"
+                );
                 return Ok(());
             }
             other => {

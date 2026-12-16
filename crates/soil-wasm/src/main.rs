@@ -80,7 +80,12 @@ fn bytes(value: &Value) -> Result<Vec<u8>, String> {
 }
 
 fn byte_list(bytes: impl IntoIterator<Item = u8>) -> Value {
-    Value::List(bytes.into_iter().map(|byte| Value::Int(i64::from(byte))).collect())
+    Value::List(
+        bytes
+            .into_iter()
+            .map(|byte| Value::Int(i64::from(byte)))
+            .collect(),
+    )
 }
 
 impl Host for WasmHost {
@@ -195,28 +200,86 @@ impl Host for WasmHost {
             ("loam:image-project/projection", "catalog") => {
                 let result = projection_bindings::loam::image_project::projection::catalog();
                 Ok(match result {
-                    Ok(items) => ok(Value::List(items.into_iter().map(|item| Value::List(vec![
-                        Value::List(vec![Value::Keyword("interface-name".into()), Value::String(item.interface_name)]),
-                        Value::List(vec![Value::Keyword("function".into()), Value::String(item.function)]),
-                        Value::List(vec![Value::Keyword("input-schema".into()), Value::String(item.input_schema)]),
-                        Value::List(vec![Value::Keyword("output-schema".into()), Value::String(item.output_schema)]),
-                        Value::List(vec![Value::Keyword("result-kind".into()), Value::String(item.result_kind)]),
-                    ])).collect())),
+                    Ok(items) => ok(Value::List(
+                        items
+                            .into_iter()
+                            .map(|item| {
+                                Value::List(vec![
+                                    Value::List(vec![
+                                        Value::Keyword("interface-name".into()),
+                                        Value::String(item.interface_name),
+                                    ]),
+                                    Value::List(vec![
+                                        Value::Keyword("function".into()),
+                                        Value::String(item.function),
+                                    ]),
+                                    Value::List(vec![
+                                        Value::Keyword("input-schema".into()),
+                                        Value::String(item.input_schema),
+                                    ]),
+                                    Value::List(vec![
+                                        Value::Keyword("output-schema".into()),
+                                        Value::String(item.output_schema),
+                                    ]),
+                                    Value::List(vec![
+                                        Value::Keyword("result-kind".into()),
+                                        Value::String(item.result_kind),
+                                    ]),
+                                ])
+                            })
+                            .collect(),
+                    )),
                     Err(error) => err(format!("{error:?}")),
                 })
             }
             ("loam:image-project/projection", "call") => {
-                let tool = args.first().and_then(Value::as_str).unwrap_or_default().to_string();
-                let arguments = args.get(1).and_then(Value::as_str).unwrap_or_default().to_string();
-                let result = projection_bindings::loam::image_project::projection::call(&tool, &arguments);
+                let tool = args
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let arguments = args
+                    .get(1)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let result =
+                    projection_bindings::loam::image_project::projection::call(&tool, &arguments);
                 Ok(match result {
                     Ok(content) => ok(Value::List(vec![
-                        Value::List(vec![Value::Keyword("result-kind".into()), Value::String(content.result_kind)]),
-                        Value::List(vec![Value::Keyword("json".into()), Value::String(content.json)]),
-                        Value::List(vec![Value::Keyword("bytes".into()), match content.bytes { Some(b) => byte_list(b), None => Value::Nil }]),
-                        Value::List(vec![Value::Keyword("data-base64".into()), match content.data_base64 { Some(s) => Value::String(s), None => Value::Nil }]),
-                        Value::List(vec![Value::Keyword("uri".into()), match content.uri { Some(s) => Value::String(s), None => Value::Nil }]),
-                        Value::List(vec![Value::Keyword("byte-length".into()), Value::Int(content.byte_length as i64)]),
+                        Value::List(vec![
+                            Value::Keyword("result-kind".into()),
+                            Value::String(content.result_kind),
+                        ]),
+                        Value::List(vec![
+                            Value::Keyword("json".into()),
+                            Value::String(content.json),
+                        ]),
+                        Value::List(vec![
+                            Value::Keyword("bytes".into()),
+                            match content.bytes {
+                                Some(b) => byte_list(b),
+                                None => Value::Nil,
+                            },
+                        ]),
+                        Value::List(vec![
+                            Value::Keyword("data-base64".into()),
+                            match content.data_base64 {
+                                Some(s) => Value::String(s),
+                                None => Value::Nil,
+                            },
+                        ]),
+                        Value::List(vec![
+                            Value::Keyword("uri".into()),
+                            match content.uri {
+                                Some(s) => Value::String(s),
+                                None => Value::Nil,
+                            },
+                        ]),
+                        Value::List(vec![
+                            Value::Keyword("byte-length".into()),
+                            Value::Int(content.byte_length as i64),
+                        ]),
                     ])),
                     Err(error) => err(format!("{error:?}")),
                 })
@@ -260,10 +323,7 @@ impl Host for WasmHost {
                             Value::Keyword("path".into()),
                             Value::String(path.to_string_lossy().into_owned()),
                         ]),
-                        Value::List(vec![
-                            Value::Keyword("dir".into()),
-                            Value::Bool(is_dir),
-                        ]),
+                        Value::List(vec![Value::Keyword("dir".into()), Value::Bool(is_dir)]),
                     ]));
                 }
                 Ok(ok(Value::List(values)))

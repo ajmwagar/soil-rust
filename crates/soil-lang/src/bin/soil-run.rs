@@ -35,7 +35,8 @@ fn run() -> Result<()> {
         match arg.as_str() {
             "--prelude" => {
                 prelude = Some(PathBuf::from(
-                    args.next().ok_or_else(|| anyhow::anyhow!("--prelude needs a path"))?,
+                    args.next()
+                        .ok_or_else(|| anyhow::anyhow!("--prelude needs a path"))?,
                 ));
             }
             "--call" => {
