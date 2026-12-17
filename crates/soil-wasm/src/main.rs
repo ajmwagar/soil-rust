@@ -303,9 +303,13 @@ fn main() -> Result<()> {
     let mut call = Some("main".to_string());
     let mut files = Vec::new();
     let mut program_args = Vec::new();
+    let mut use_stdin = false;
+    let mut no_prelude = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--stdin" => use_stdin = true,
+            "--no-prelude" => no_prelude = true,
             "--prelude" => {
                 prelude = Some(PathBuf::from(
                     args.next()
@@ -339,12 +343,24 @@ fn main() -> Result<()> {
             file => files.push(PathBuf::from(file)),
         }
     }
-    let prelude = prelude.unwrap_or_else(|| PathBuf::from("core/prelude.soil"));
+    let prelude = if no_prelude {
+        None
+    } else {
+        Some(prelude.unwrap_or_else(|| PathBuf::from("core/prelude.soil")))
+    };
     let mut runtime = Runtime::new(Box::new(WasmHost::new()));
     runtime.set_args(program_args);
-    runtime.load_file(&prelude)?;
+    if let Some(prelude) = prelude {
+        runtime.load_file(&prelude)?;
+    }
     for file in &files {
         runtime.load_file(file)?;
+    }
+    if use_stdin {
+        use std::io::Read;
+        let mut source = String::new();
+        std::io::stdin().read_to_string(&mut source)?;
+        runtime.load_source(&source, Some("<stdin>"))?;
     }
     if let Some(name) = call {
         let value = runtime.call(&name, &[])?;
