@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Result, bail};
+use sha2::{Digest, Sha256};
 use soil_lang::sexp::Value;
 use soil_lang::{Host, Runtime};
 
@@ -109,6 +110,8 @@ impl Host for WasmHost {
                 | ("wasi:filesystem", "write")
                 | ("wasi:filesystem", "list")
                 | ("wasi:filesystem", "mkdir")
+                | ("soil:digest", "blake3")
+                | ("soil:digest", "sha256")
                 | ("wasi:clocks/monotonic-clock", "now")
                 | ("wasi:clocks/monotonic-clock", "resolution")
                 | ("wasi:clocks/wall-clock", "now")
@@ -269,6 +272,17 @@ impl Host for WasmHost {
                     Ok(data) => ok(Value::String(String::from_utf8_lossy(&data).into_owned())),
                     Err(error) => err(format!("read {path}: {error}")),
                 })
+            }
+            ("soil:digest", "blake3") => {
+                let text = args.first().and_then(Value::as_str).unwrap_or_default();
+                Ok(Value::String(format!(
+                    "blake3:{}",
+                    blake3::hash(text.as_bytes()).to_hex()
+                )))
+            }
+            ("soil:digest", "sha256") => {
+                let text = args.first().and_then(Value::as_str).unwrap_or_default();
+                Ok(Value::String(format!("{:x}", Sha256::digest(text.as_bytes()))))
             }
             ("wasi:filesystem", "write") => {
                 let path = args.first().and_then(Value::as_str).unwrap_or_default();

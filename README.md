@@ -38,20 +38,17 @@ wasmtime run --invoke rt/test-cons /tmp/runtime.wasm
 # 1
 ```
 
-## Native byte digest
+## Digests are host capabilities
 
-`soil-lang` exposes one host-free byte digest builtin:
+There is no host-free digest builtin in the language. A Soil program calls the
+`soil:digest@0.1.0` WIT contract through its generated binding; the host
+computes the bytes in native code. BLAKE3 is the canonical content id
+(`blake3:<64 hex>`) and matches the VFS content id.
 
-```soil
-(sha256-bytes "abc")              ; => "ba7816bf..."
-(sha256-bytes (list 97 98 99))    ; same bytes, same digest
-```
-
-It returns lowercase SHA-256 hex over the UTF-8 bytes of a string or an explicit
-byte list. It is a pure computation, not a capability: no grant, host call,
-clock, network, or process is involved. Packages that must also run on an older
-bootstrap image keep a portable pure-Soil fallback and probe this builtin with
-`try-eval`; the digest spelling and lock identity stay SHA-256.
+The bootstrap `soil-wasm` runner maps those `host-call` names to the same WIT
+contract so tests can run before the self-hosted compiler emits direct imports.
+The self-hosted/compiled compiler imports the WIT interface, not a Rust
+interpreter builtin.
 
 ## Releases
 
