@@ -254,7 +254,6 @@ dependencies = [
  "anyhow",
  "blake3",
  "serde_json",
- "sha2",
  "wasm-encoder",
 ]
 
@@ -263,6 +262,8 @@ name = "soil-wasm"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "blake3",
+ "sha2",
  "soil-lang",
  "wasip2",
 ]

@@ -2,9 +2,11 @@
 
 Temporary WASI p2 runner for the Soil bootstrap interpreter.
 
-Wasmtime links WASI. This runner maps dynamic Soil `host-call` names to
-`wasi:cli` and `wasi:io` imports. The compiler will eventually emit those
-imports directly.
+Wasmtime links WASI. This bootstrap runner maps dynamic Soil `host-call`
+names to `wasi:cli`, `wasi:io` and the WIT capability contracts used by the
+tests, including `soil:digest` (`blake3` returns the canonical
+`blake3:<64 hex>` content id; `sha256` is legacy Spore-lock compatibility).
+The self-hosted compiler emits the WIT imports directly.
 
 ```sh
 cargo build -p soil-wasm --target wasm32-wasip2 --release
